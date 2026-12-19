@@ -23,8 +23,8 @@ We're making one monthly report for all our practices. You don't need to change 
 **Columns,** with your own names for them:
 
 1. Practice name
-2. Month, written as 2026-06
-3. Export date, written as 2026-07-05
+2. Month, such as 2026-06
+3. Export date, such as 2026-07-05
 4. Service line
 5. Visits
 6. New patients
@@ -34,6 +34,8 @@ We're making one monthly report for all our practices. You don't need to change 
 10. Collections
 11. Provider days
 12. Money still owed to you at month end (ending A/R), if you have it
+
+**If you use Excel:** it likes to rewrite dates. Before you type anything, select the month and export date columns and set their format to Text. Save as CSV, and don't open the CSV in Excel again before sending it. If your dates still look like 7/5/2026, tell me whether that's July 5 or May 7. Delete empty columns at the end.
 
 **Once:** please fill in the attached definitions sheet.
 

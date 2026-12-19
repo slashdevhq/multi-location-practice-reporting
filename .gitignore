@@ -3,10 +3,14 @@ __pycache__/
 .DS_Store
 .env*
 
-# Real practice files stay out of git. Only the made-up demo files are tracked.
+# Real practice files stay out of git. Only the made-up demo is tracked.
 *.csv
 *.xls
 *.xlsx
 *.txt
 *.pdf
+config.json
+**/mappings/*.json
 !demo/exports/demo_*.csv
+!demo/config.json
+!demo/mappings/demo_*.json

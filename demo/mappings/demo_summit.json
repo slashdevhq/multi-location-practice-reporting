@@ -3,6 +3,7 @@
   "practice_name": "Demo Summit Partners",
   "aliases": [],
   "currency": "USD",
+  "date_format": "YYYY-MM-DD",
   "service_lines": ["Outpatient", "Specialty"],
   "columns": {
     "practice": "site",
@@ -22,7 +23,8 @@
   "definitions": {
     "visits": {"name": "completed_all", "meaning": "completed visits, in person and by video"},
     "new_patients": {"name": "none_in_36_months", "meaning": "people with no visit here in the last 36 months"},
-    "no_shows": {"name": "missed_only", "meaning": "missed without notice, out of all scheduled"},
+    "no_shows": {"name": "missed_only", "meaning": "appointments missed without notice"},
+    "scheduled": {"name": "all_booked", "meaning": "every booked appointment, including cancelled ones"},
     "charges": {"name": "gross_charges", "meaning": "full billed charges before adjustments", "basis": "gross"},
     "collections": {"name": "net_by_deposit", "meaning": "payments minus refunds, by deposit date"},
     "provider_days": {"name": "clinician_days", "meaning": "days worked by doctors, NPs and PAs"},

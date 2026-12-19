@@ -22,6 +22,7 @@ General information, not legal or medical advice.
 
 **About the file**
 
+- Export dates are written as: [ ] 2026-07-05  [ ] 7/5/2026 for July 5  [ ] 5/7/2026 for July 5
 - [ ] The TOTAL row comes from our system, not from a formula that adds up the rows above it.
 - [ ] The numbers are for one month, not year to date.
 - [ ] Old months can change after we send them. If yes, why:

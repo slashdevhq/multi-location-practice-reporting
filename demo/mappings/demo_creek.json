@@ -3,6 +3,7 @@
   "practice_name": "Demo Creek Clinic",
   "aliases": [],
   "currency": "USD",
+  "date_format": "YYYY-MM-DD",
   "service_lines": ["Family Medicine", "Walk-In", "Minor Procedures"],
   "columns": {
     "practice": "Location",
@@ -22,7 +23,8 @@
   "definitions": {
     "visits": {"name": "kept_plus_walk_in", "meaning": "kept appointments plus walk-ins"},
     "new_patients": {"name": "none_in_36_months", "meaning": "people with no visit here in the last 36 months"},
-    "no_shows": {"name": "missed_of_kept_plus_missed", "meaning": "missed without notice, out of kept plus missed"},
+    "no_shows": {"name": "missed_only", "meaning": "appointments missed without notice"},
+    "scheduled": {"name": "kept_plus_missed", "meaning": "kept appointments plus missed ones"},
     "charges": {"name": "net_charges", "meaning": "charges after agreed insurer discounts", "basis": "net"},
     "collections": {"name": "gross_by_visit", "meaning": "payments before refunds, by visit date"},
     "provider_days": {"name": "planned_days", "meaning": "days planned in the schedule"},

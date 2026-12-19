@@ -1,5 +1,5 @@
 Location,Period,Report_Date,Line_of_Service,Total_Patient_Encounters,New_Pt_36m,Missed_Appts,Kept_Plus_Missed,Net_Charges,Posted_Payments,Template_Days,Net_AR
-Demo Creek Clinic,2026-04,2026-05-06,Family Medicine,190,24,10,200,34200.00,31000.00,18.0,38000.00
-Demo Creek Clinic,2026-04,2026-05-06,Walk-In,65,18,6,71,9100.00,8200.00,6.0,9500.00
+Demo Creek Clinic,2026-04,2026-05-06,Family Medicine,196,24,10,200,34200.00,31000.00,18.0,38000.00
+Demo Creek Clinic,2026-04,2026-05-06,Walk-In,95,18,6,71,9100.00,8200.00,6.0,9500.00
 Demo Creek Clinic,2026-04,2026-05-06,Minor Procedures,3,2,1,4,1800.00,1600.00,1.0,2500.00
-Demo Creek Clinic,2026-04,2026-05-06,TOTAL,258,44,17,275,45100.00,40800.00,25.0,50000.00
+Demo Creek Clinic,2026-04,2026-05-06,TOTAL,294,44,17,275,45100.00,40800.00,25.0,50000.00

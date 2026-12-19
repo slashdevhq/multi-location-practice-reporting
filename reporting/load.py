@@ -12,22 +12,28 @@ import calendar, csv, io, json, re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 COUNTS = ("visits", "new_patients", "no_shows", "scheduled")
 MONEY = ("charges", "collections", "ending_ar")
 FIELDS = COUNTS + ("provider_days",) + MONEY
 KEYS = ("practice", "month", "export_date", "service_line")
-DEFINED = ("visits", "new_patients", "no_shows", "charges", "collections", "provider_days", "ending_ar")
+DEFINED = ("visits", "new_patients", "no_shows", "scheduled", "charges", "collections", "provider_days",
+           "ending_ar")
 LABEL = {"visits": "visits", "new_patients": "new patients", "no_shows": "no-shows", "scheduled": "scheduled",
-         "provider_days": "provider days", "charges": "charges", "collections": "collections", "ending_ar": "ending A/R"}
+         "provider_days": "provider days", "charges": "charges", "collections": "collections",
+         "ending_ar": "ending A/R"}
 TOTALS = {"total", "totals", "practicetotal", "grandtotal", "monthlytotal"}
 SYSTEM_FILES = {".DS_Store", ".gitkeep", "Thumbs.db", "desktop.ini"}
 MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
-PATIENT = re.compile(r"(patient|pat|pt|member|mbr|first|last|middle|full|sur|f|l|m)?(name|nm|id|acct|account|chart|dob|birth|"
-                     r"birthdate|birthday|born|mrn|mr|ssn|social|email|phone|mobile|address|street|zip|zipcode|postal|gender|sex|"
-                     r"age|diagnosis|diag|dx|icd[0-9]*|cpt|claim|policy|subscriber|guarantor)(s|no|num|nbr|number|id)?")
-PLACE_WORDS = {"practice", "clinic", "location", "site", "office", "facility"}
+PATIENT = re.compile(r"(patient|pat|pt|member|mbr|first|last|middle|full|sur|f|l|m)?"
+                     r"(name|nm|id|acct|account|chart|dob|birth|birthdate|birthday|born|mrn|mr|ssn|social|email|phone|"
+                     r"mobile|address|street|zip|zipcode|postal|gender|sex|age|diagnosis|diag|dx|icd[0-9]*|cpt|claim|"
+                     r"policy|subscriber|guarantor)(s|no|num|nbr|number|id)?")
+PERSON_WORDS = {"patient", "patients", "pat", "pt", "member", "mbr", "first", "last", "full", "middle"}
+OTHER_NAMES = {"practice", "clinic", "location", "site", "office", "facility", "department", "dept", "division",
+               "service", "specialty", "provider", "doctor", "physician", "report"}
+DATE_FORMATS = {"YYYY-MM-DD": None, "M/D/YYYY": (1, 2), "D/M/YYYY": (2, 1)}  # where month and day stand
 
 
 class Stop(Exception):
@@ -49,6 +55,7 @@ class Month:
     untied: set = field(default_factory=set)
     closed_changed: set = field(default_factory=set)
     repeated: bool = False
+    too_few: set = field(default_factory=set)      # counts under 11 although money was sent
 
 
 @dataclass
@@ -60,9 +67,11 @@ class Practice:
     columns: dict
     ignored: dict
     definitions: dict
-    owned_from: str | None
+    date_format: str
+    owned_from: str | None           # None if owned for the whole period
     expected: list
     months: dict = field(default_factory=dict)
+    rising: list = field(default_factory=list)     # years that look like year-to-date totals
 
 
 @dataclass
@@ -77,22 +86,60 @@ class Data:
 
 
 def key(text):
-    """Compare names without capitals, spaces or punctuation."""
-    return re.sub(r"[^a-z0-9]", "", text.lower())
+    """Compare names without capitals, spaces or punctuation. "No Shows %" is not "No Shows"."""
+    return re.sub(r"[^a-z0-9]", "", text.lower().replace("%", "percent"))
+
+
+def words_in(header):
+    return set(re.split(r"[^a-z0-9%]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", header).lower()))
 
 
 def looks_like_patient_column(header):
-    words = set(re.split(r"[^a-z0-9]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", header).lower())) | {key(header)}
-    if words & PLACE_WORDS:
-        words -= {"name", "id"}
-    if "receivable" in words:
-        words -= {"account", "accounts", "acct", "accts"}
+    words = words_in(header) | {key(header)}
+    if not words & PERSON_WORDS:
+        if words & OTHER_NAMES:
+            words -= {"name", "id"}
+        if words & {"visit", "visits", "calls"}:
+            words -= {"phone"}
+        if "receivable" in words:
+            words -= {"account", "accounts", "acct", "accts"}
+        words -= {"claims"}
     return key(header) in ("patient", "pt") or any(map(PATIENT.fullmatch, words))
+
+
+def read_month(text):
+    """2026-06, and the ways Excel rewrites it that can only mean one month: Jun-26, June 2026, 6/2026."""
+    text = text.strip().lower()
+    if MONTH.fullmatch(text):
+        return text
+    if found := re.fullmatch(r"([a-z]{3,9})[- ]([0-9]{4}|[0-9]{2})", text):
+        names = [i for i, name in enumerate(calendar.month_name) if i and found[1] in (name.lower(), name[:3].lower())]
+        if names:
+            return f"{found[2] if len(found[2]) == 4 else '20' + found[2]}-{names[0]:02d}"
+    if found := re.fullmatch(r"(0?[1-9]|1[0-2])/([0-9]{4})", text):
+        return f"{found[2]}-{int(found[1]):02d}"
+    raise Unusable("the month isn't written like 2026-06 or Jun-26")
+
+
+def read_date(text, style):
+    """2026-07-05 is always clear. With slashes, only the mapping can say which part is the month."""
+    found = re.fullmatch(r"([0-9]{4})-([0-9]{2})-([0-9]{2})", text.strip())
+    if found:
+        year, month, day = map(int, found.groups())
+    elif (found := re.fullmatch(r"([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})", text.strip())) and DATE_FORMATS[style]:
+        month, day = (int(found[i]) for i in DATE_FORMATS[style])
+        year = int(found[3])
+    else:
+        raise Unusable(f"the export date isn't written the way date_format says ({style})")
+    try:
+        return date(year, month, day)
+    except ValueError:
+        raise Unusable("the export date doesn't exist")
 
 
 def number(text, name):
     """US number formats only. A blank is not a zero, and 1.234 is too unclear to guess."""
-    text = text.strip()
+    text = re.sub(r"\$\s+", "$", text.strip()).replace("$(", "($")  # Excel's accounting style: $ 1,200.00 and $(50.00)
     if not text:
         raise Unusable(f"{LABEL[name]} is blank (a blank is not a zero)")
     found = re.fullmatch(r"(\()?(-?)(\$?)(-?)([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(\.[0-9]{1,2})?(\))?", text)
@@ -156,72 +203,95 @@ def is_month(value):
 
 def load_practice(path, owned_from, window):
     where = path.name
-    data = read_json(path, ("practice_id", "practice_name", "aliases", "currency", "service_lines", "columns",
-                            "ignored_columns", "definitions"))
+    data = read_json(path, ("practice_id", "practice_name", "aliases", "currency", "date_format", "service_lines",
+                            "columns", "ignored_columns", "definitions"))
     need(data["practice_id"] == path.stem, f"{where}: practice_id doesn't match the file name")
     need(is_text(data["practice_name"]), f"{where}: practice_name is empty")
     need(data["currency"] == "USD", f"{where}: currency must be USD. This program doesn't convert or mix currencies")
+    need(data["date_format"] in DATE_FORMATS, f"{where}: date_format must be one of: {', '.join(DATE_FORMATS)}")
     for k in ("aliases", "service_lines"):
         need(isinstance(data[k], list) and all(map(is_text, data[k])), f"{where}: {k} must be a list of names")
     lines = {key(x): x for x in data["service_lines"]}
-    need(lines and "" not in lines and len(lines) == len(data["service_lines"]), f"{where}: service_lines is empty or repeats a line")
+    need(lines and "" not in lines and len(lines) == len(data["service_lines"]),
+         f"{where}: service_lines is empty or repeats a line")
     need(not any("total" in x for x in lines), f"{where}: a total or subtotal can't be a service line")
     columns, definitions, ignored = data["columns"], data["definitions"], data["ignored_columns"]
-    need(isinstance(columns, dict) and set(columns) == set(KEYS + FIELDS), f"{where}: columns must list exactly: {', '.join(KEYS + FIELDS)}")
-    need(all(is_text(v) or (k == "ending_ar" and v is None) for k, v in columns.items()), f"{where}: every column needs a name (only ending_ar may be null)")
-    need(isinstance(ignored, dict) and all(is_text(k) and is_text(v) for k, v in ignored.items()), f"{where}: ignored_columns needs a reason for each column")
+    need(isinstance(columns, dict) and set(columns) == set(KEYS + FIELDS),
+         f"{where}: columns must list exactly: {', '.join(KEYS + FIELDS)}")
+    need(all(is_text(v) or (k == "ending_ar" and v is None) for k, v in columns.items()),
+         f"{where}: every column needs a name (only ending_ar may be null)")
+    need(isinstance(ignored, dict) and all(is_text(k) and is_text(v) for k, v in ignored.items()),
+         f"{where}: ignored_columns needs a reason for each column")
     used = [key(v) for v in columns.values() if v] + [key(x) for x in ignored]
     need(len(set(used)) == len(used), f"{where}: the same column is used twice")
-    need(not any(looks_like_patient_column(x) for x in [v for v in columns.values() if v] + list(ignored)),
-         f"{where}: a listed column looks like patient data")
-    need(isinstance(definitions, dict) and set(definitions) == set(DEFINED), f"{where}: definitions must list exactly: {', '.join(DEFINED)}")
+    listed = [(f"columns.{k}", v) for k, v in columns.items() if v] + [("ignored_columns", k) for k in ignored]
+    for place, header in listed:
+        need(not looks_like_patient_column(header), f"{where}: {place}: '{header}' looks like patient data")
+    for k in FIELDS:
+        need(not columns[k] or not (words_in(columns[k]) & {"%", "percent", "pct", "rate"} or "%" in columns[k]),
+             f"{where}: columns.{k}: '{columns[k]}' looks like a percentage, not a count or an amount")
+    need(isinstance(definitions, dict) and set(definitions) == set(DEFINED),
+         f"{where}: definitions must list exactly: {', '.join(DEFINED)}")
     for k, entry in definitions.items():
         if k == "ending_ar" and columns["ending_ar"] is None:
             need(entry is None, f"{where}: ending_ar has a definition but no column")
             continue
         keys = {"name", "meaning"} | ({"basis"} if k in ("charges", "ending_ar") else set())
-        need(isinstance(entry, dict) and set(entry) == keys and all(map(is_text, entry.values())), f"{where}: the {k} definition needs {', '.join(sorted(keys))}")
-        need(len(entry["meaning"].split()) >= 4, f"{where}: the {k} definition is too short to compare. Write what is counted")
+        need(isinstance(entry, dict) and set(entry) == keys and all(map(is_text, entry.values())),
+             f"{where}: the {k} definition needs {', '.join(sorted(keys))}")
+        need(len(entry["meaning"].split()) >= 4,
+             f"{where}: the {k} definition is too short to compare. Write what is counted")
         need(entry.get("basis", "net") in ("gross", "net"), f"{where}: {k} basis must be gross or net")
     names = {key(x) for x in data["aliases"] + [data["practice_name"], data["practice_id"]]}
     need("" not in names, f"{where}: a name or alias has no letters or digits")
-    return Practice(data["practice_id"], data["practice_name"], names, lines, {k: key(v) for k, v in columns.items() if v},
-                    {key(k): (k, v) for k, v in ignored.items()}, definitions, owned_from,
+    return Practice(data["practice_id"], data["practice_name"], names, lines,
+                    {k: key(v) for k, v in columns.items() if v},
+                    {key(k): (k, v) for k, v in ignored.items()}, definitions, data["date_format"],
+                    owned_from if owned_from and owned_from > window[0] else None,
                     [m for m in window if not owned_from or m >= owned_from])
 
 
 def load_setup(folder):
-    config = read_json(folder / "config.json", ("report_start", "report_end", "due_day", "practices", "closed_months"), ("demo",))
+    config = read_json(folder / "config.json",
+                       ("report_start", "report_end", "due_day", "practices", "closed_months"), ("demo",))
     start, end, due = config["report_start"], config["report_end"], config["due_day"]
-    need(is_month(start) and is_month(end) and start <= end, "config.json: report_start and report_end must be months like 2026-01, in order")
+    need(is_month(start) and is_month(end) and start <= end,
+         "config.json: report_start and report_end must be months like 2026-01, in order")
     need(type(due) is int and 1 <= due <= 28, "config.json: due_day must be a whole number from 1 to 28")
     need(isinstance(config["practices"], list) and config["practices"], "config.json: no practices listed")
     window, practices, words = month_range(start, end), [], {}
     for entry in config["practices"]:
-        need(isinstance(entry, dict) and set(entry) == {"practice_id", "first_month_owned"}, "config.json: each practice needs practice_id and first_month_owned (a month or null)")
+        need(isinstance(entry, dict) and set(entry) == {"practice_id", "first_month_owned"},
+             "config.json: each practice needs practice_id and first_month_owned (a month or null)")
         pid, owned = entry["practice_id"], entry["first_month_owned"]
-        need(isinstance(pid, str) and re.fullmatch(r"[a-z0-9_]+", pid), "config.json: a practice_id may only use a-z, 0-9 and _")
-        need(owned is None or is_month(owned), f"config.json: {pid}: first_month_owned must be a month like 2026-04, or null")
+        need(isinstance(pid, str) and re.fullmatch(r"[a-z0-9_]+", pid),
+             "config.json: a practice_id may only use a-z, 0-9 and _")
+        need(owned is None or is_month(owned),
+             f"config.json: {pid}: first_month_owned must be a month like 2026-04, or null")
         new = load_practice(folder / "mappings" / f"{pid}.json", owned, window)
         for old in practices:
-            need(old.id != new.id and not old.names & new.names, f"{old.id} and {new.id} share a name or alias, so a file could be counted for the wrong practice")
+            need(old.id != new.id and not old.names & new.names,
+                 f"{old.id} and {new.id} share a name or alias, so a file could be counted for the wrong practice")
         practices.append(new)
         for k, entry in new.definitions.items():
             if entry:
                 said = (k, " ".join(entry["meaning"].lower().split()), entry.get("basis"))
                 first = words.setdefault(entry["name"], (said, pid))
-                need(first[0] == said, f"{first[1]} and {pid} use the definition name '{entry['name']}' for different things. Give one of them another name")
+                need(first[0] == said, f"{first[1]} and {pid} use the definition name '{entry['name']}' "
+                                       "for different things. Give one of them another name")
     listed = {f"{p.id}.json" for p in practices}
     extra = [x.name for x in (folder / "mappings").glob("*.json") if x.name not in listed]
     need(not extra, f"mappings/ has {', '.join(sorted(extra))}, but config.json doesn't list that practice")
     closed, by_id = config["closed_months"], {p.id: p for p in practices}
     need(isinstance(closed, dict), "config.json: closed_months must be an object (use {} for none)")
     for month, entries in closed.items():
-        need(is_month(month) and isinstance(entries, dict), "config.json: closed_months must be listed by month, then practice")
+        need(is_month(month) and isinstance(entries, dict),
+             "config.json: closed_months must be listed by month, then practice")
         for pid, values in entries.items():
             need(pid in by_id, f"config.json: closed month {month} names a practice that isn't listed")
             want = {f for f in FIELDS if f in by_id[pid].columns}
-            need(isinstance(values, dict) and set(values) == want, f"config.json: closed month {month} {pid} must list exactly: {', '.join(sorted(want))}")
+            need(isinstance(values, dict) and set(values) == want,
+                 f"config.json: closed month {month} {pid} must list exactly: {', '.join(sorted(want))}")
             try:
                 entries[pid] = {k: number(str(v), k) for k, v in values.items()}
             except Unusable as err:
@@ -234,12 +304,18 @@ def load_setup(folder):
 def check_headers(name, headers, practice):
     """Anything the mapping doesn't know stops the run. The header text itself is never printed."""
     known, out = set(practice.columns.values()) | set(practice.ignored), []
+    if sum(not key(h) for h in headers) > len(headers) / 2:
+        return [f"{name}: the first line doesn't hold the column names. Delete any title lines above them"]
     for i, header in enumerate(headers):
         letter = (chr(64 + i // 26) if i >= 26 else "") + chr(65 + i % 26) if i < 702 else "?"
-        if looks_like_patient_column(header):
+        if not key(header):
+            out.append(f"{name}: column {letter} has no name. "
+                       "If it's empty, delete the column and save the file again")
+        elif looks_like_patient_column(header):
             out.append(f"{name}: column {letter} looks like patient data")
         elif key(header) not in known:
-            out.append(f"{name}: column {letter} isn't in the mapping. Map it, or list it under ignored_columns with a reason")
+            out.append(f"{name}: column {letter} isn't in the mapping. "
+                       "Map it, or list it under ignored_columns with a reason")
     return out
 
 
@@ -258,7 +334,7 @@ def read_export(path, practice, month, others, stops):
     except csv.Error:
         broken = True
     headers = rows[0][1] if rows else []
-    if len(headers) == 1 and not looks_like_patient_column(headers[0]):
+    if len(headers) == 1 and not any(map(looks_like_patient_column, re.split(r"[;\t|]", headers[0]))):
         raise Unusable("it has only one column. Is it separated by commas?")
     found = check_headers(path.name, headers, practice)
     if found:
@@ -281,15 +357,11 @@ def read_export(path, practice, month, others, stops):
             cell = {k: row[i].strip() for k, i in place.items()}
             if key(cell["practice"]) not in practice.names:
                 owner = next((p.name for p in others if key(cell["practice"]) in p.names), None)
-                raise Unusable(f"the row belongs to {owner}" if owner else "the practice name isn't one of this practice's names")
-            if cell["month"] != month:
+                raise Unusable(f"the row belongs to {owner}" if owner else
+                               "the practice name isn't one of this practice's names")
+            if read_month(cell["month"]) != month:
                 raise Unusable("the month isn't the month in the file name")
-            if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", cell["export_date"]):
-                raise Unusable("the export date isn't written like 2026-02-05")
-            try:
-                dates.add(date.fromisoformat(cell["export_date"]))
-            except ValueError:
-                raise Unusable("the export date doesn't exist")
+            dates.add(read_date(cell["export_date"], practice.date_format))
             values = {f: number(cell[f], f) for f in FIELDS if f in place}
             if values["no_shows"] > values["scheduled"]:
                 raise Unusable("there are more no-shows than scheduled appointments")
@@ -319,15 +391,19 @@ def read_export(path, practice, month, others, stops):
     return Month(path.name, exported, lines, total, sums, {f for f in sums if total and total[f] != sums[f]})
 
 
+def money(value):
+    value = value.quantize(Decimal("0.01"), ROUND_HALF_UP)
+    return f"{'-' if value < 0 else ''}${abs(value):,.2f}"
+
+
 def show(name, value):
-    if name in MONEY:
-        return f"{'-' if value < 0 else ''}${abs(value):,.2f}"
-    return f"{value:,.2f}".rstrip("0").rstrip(".") if name == "provider_days" else f"{value:,}"
+    return money(value) if name in MONEY else f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
 def changes(before, after):
     """Money and provider days with amounts. Patient counts by name only: one month's count can be small."""
-    out = [LABEL[f] if f in COUNTS else f"{LABEL[f]} from {show(f, before[f])} to {show(f, after[f])}" for f in after if before[f] != after[f]]
+    out = [LABEL[f] if f in COUNTS else f"{LABEL[f]} from {show(f, before[f])} to {show(f, after[f])}"
+           for f in after if before[f] != after[f]]
     return ", ".join(out) or "only the split between service lines, or the TOTAL row"
 
 
@@ -339,13 +415,15 @@ def pick(files, label, data):
     versions = sorted((copies[-1] for copies in by_content.values()), key=lambda m: m.exported)
     newest = versions[-1]
     if len(versions) > 1 and versions[-2].exported == newest.exported:
-        data.unused += [f"{m.file}: not used. Files for {label} have the same export date but different numbers" for m in files]
+        data.unused += [f"{m.file}: not used. Files for {label} have the same export date but different numbers"
+                        for m in files]
         return None
     for copies in by_content.values():
         data.unused += [f"{m.file}: exact copy of {copies[-1].file}, counted once" for m in copies[:-1]]
     if len(versions) > 1:
         data.unused += [f"{m.file}: replaced by the newer {newest.file}" for m in versions[:-1]]
-        data.checks.append(f"{label}: restated on {newest.exported}. Changed: {changes(versions[-2].sums, newest.sums)}")
+        data.checks.append(f"{label}: restated on {newest.exported}. "
+                           f"Changed: {changes(versions[-2].sums, newest.sums)}")
     return newest
 
 
@@ -356,9 +434,11 @@ def load(folder):
     entries = sorted(p for p in (folder / "exports").iterdir() if p.name not in SYSTEM_FILES)
     data.files = len(entries)
     for i, path in enumerate(entries, 1):
-        found = re.fullmatch(r"([a-z0-9_]+)_([0-9]{4}-[0-9]{2})(_(restated|copy|v?[0-9]{1,2}))?\.[a-z]{3,4}", path.name.lower())
+        found = re.fullmatch(r"([a-z0-9_]+)_([0-9]{4}-[0-9]{2})(_(restated|copy|v?[0-9]{1,2}))?\.[a-z]{3,4}",
+                             path.name.lower())
         if not found or found[1] not in by_id or not MONTH.fullmatch(found[2]):
-            stops.append(f"exports/ item {i} in name order: the name isn't practice_id_YYYY-MM.csv, so nobody can tell what it belongs to")
+            stops.append(f"exports/ item {i} in name order: the name isn't practice_id_YYYY-MM.csv, "
+                         "so nobody can tell what it belongs to")
             continue
         practice, month = by_id[found[1]], found[2]
         try:
@@ -376,7 +456,8 @@ def load(folder):
             data.unused += [f"{m.file}: not used. It's {why}" for m in files]
             continue
         if (pid, month) in bad:
-            data.unused += [f"{m.file}: not used. Another file for the same month couldn't be used, and it may be the correction" for m in files]
+            data.unused += [f"{m.file}: not used. Another file for the same month couldn't be used, "
+                            "and it may be the correction" for m in files]
             continue
         chosen = pick(files, label, data)
         if not chosen:
@@ -384,21 +465,31 @@ def load(folder):
         practice.months[month] = chosen
         first, limit = min(m.exported for m in files), month_end(month).toordinal() + due
         if first.toordinal() > limit:
-            data.checks.append(f"{label}: arrived late, exported {first}, {first.toordinal() - limit} day(s) after the due date")
-        for f in sorted(chosen.untied & set(COUNTS)):
-            data.checks.append(f"{label}: service lines and the practice's own TOTAL row disagree on {LABEL[f]}. The report uses the service lines")
-        for f in sorted(chosen.untied - set(COUNTS)):
-            data.checks.append(f"{label}: service lines add up to {show(f, chosen.sums[f])} {LABEL[f]}, the practice's own TOTAL row says {show(f, chosen.total[f])}. The report uses the service lines")
+            data.checks.append(f"{label}: arrived late, exported {first}, "
+                               f"{first.toordinal() - limit} day(s) after the due date")
+        for f in sorted(chosen.untied):
+            amounts = "" if f in COUNTS else f" ({show(f, chosen.sums[f])} against {show(f, chosen.total[f])})"
+            data.checks.append(f"{label}: service lines and the practice's own TOTAL row disagree on "
+                               f"{LABEL[f]}{amounts}. The report uses the service lines")
         if chosen.total is None:
             data.unchecked.append(f"{label}: no TOTAL row, so nothing confirms the file is whole")
         for line in sorted(practice.service_lines.keys() - chosen.lines.keys()):
-            data.checks.append(f"{label}: no row for {practice.service_lines[line]}. A line with nothing to report should be sent as 0")
+            data.checks.append(f"{label}: no row for {practice.service_lines[line]}. "
+                               "A line with nothing to report should be sent as 0")
+        if chosen.sums["charges"] or chosen.sums["collections"]:
+            # "Fewer than 11" and not "none": the exact count for one month stays protected.
+            chosen.too_few = {f for f in ("visits", "scheduled") if chosen.sums[f] < 11}
+        for f in sorted(chosen.too_few):
+            data.checks.append(f"{label}: money was sent, but fewer than 11 {LABEL[f]}. Is the count missing?")
+        if chosen.sums["new_patients"] > chosen.sums["visits"]:
+            data.checks.append(f"{label}: more new patients than visits. Does one of them count something else?")
         for f in MONEY:
             if chosen.sums.get(f, 0) < 0:
                 data.checks.append(f"{label}: {LABEL[f]} are below zero ({show(f, chosen.sums[f])}). Counted as sent")
 
     for p in data.practices:
-        data.unchecked += [f"{p.name}: the column '{name}' is ignored by its mapping ({why})" for name, why in p.ignored.values()]
+        data.unchecked += [f"{p.name}: the column '{name}' is ignored by its mapping ({why})"
+                           for name, why in p.ignored.values()]
     seen = {}
     for p in data.practices:
         for month, m in sorted(p.months.items()):
@@ -406,23 +497,28 @@ def load(folder):
             if numbers in seen:
                 twin, where = seen[numbers]
                 m.repeated = twin.repeated = True
-                data.checks.append(f"{p.name} {month}: exactly the same numbers as {where}. One of them may be the wrong file")
+                data.checks.append(f"{p.name} {month}: exactly the same numbers as {where}. "
+                                   "One of them may be the wrong file")
             seen.setdefault(numbers, (m, f"{p.name} {month}"))
     rising = ("visits", "scheduled", "provider_days", "charges", "collections")
     for p in data.practices:
         for year in sorted({m[:4] for m in p.months}):
             run = [p.months[m].sums for m in sorted(p.months) if m.startswith(year)]
             if len(run) > 2 and all(b[f] > a[f] for a, b in zip(run, run[1:]) for f in rising):
-                data.checks.append(f"{p.name} {year}: every number is higher each month. Are these year-to-date totals instead of one month?")
+                p.rising.append(year)
+                data.checks.append(f"{p.name} {year}: every number is higher each month. "
+                                   "Are these year-to-date totals instead of one month?")
     for month, entries in sorted(closed.items()):
         for pid, locked in sorted(entries.items()):
             m = by_id[pid].months.get(month)
             if not m:
-                data.unchecked.append(f"{by_id[pid].name} {month}: closed month, but no file was used to compare it with")
+                data.unchecked.append(f"{by_id[pid].name} {month}: closed month, "
+                                      "but no file was used to compare it with")
                 continue
             m.closed_changed = {f for f in m.sums if m.sums[f] != locked[f]}
             if m.closed_changed:
-                data.checks.append(f"{by_id[pid].name} {month}: closed month changed. Changed: {changes(locked, m.sums)}")
+                data.checks.append(f"{by_id[pid].name} {month}: closed month changed. "
+                                   f"Changed: {changes(locked, m.sums)}")
     if not any(closed.values()):
         data.unchecked.append("No closed months are listed in config.json, so a changed old month can't be noticed")
     return data

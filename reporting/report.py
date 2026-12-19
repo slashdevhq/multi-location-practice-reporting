@@ -12,20 +12,31 @@ from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from load import COUNTS, FIELDS, LABEL, Stop, load, month_end
+from load import COUNTS, FIELDS, LABEL, Stop, load, money, month_end
 
 DEMO = Path(__file__).resolve().parent.parent / "demo"
 SMALL = 11  # our cautious default, not a legal rule
-HIDDEN = "not shown (a count under 11)"
+HIDDEN = "not shown (it would reveal a count under 11)"
 
 
 def small(*counts):
     return any(0 <= n < SMALL for n in counts)
 
 
-def money(value):
-    value = value.quantize(Decimal("0.01"), ROUND_HALF_UP)
-    return f"{'-' if value < 0 else ''}${abs(value):,.2f}"
+def risky_new(t):
+    """New patients, and the returning visits you get by subtracting them from visits."""
+    return small(t["new_patients"], abs(t["visits"] - t["new_patients"]))
+
+
+def risky_rate(t):
+    """Every small count a reader gets from no-shows and scheduled together with the other printed counts.
+
+    Visits minus kept appointments gives walk-ins, or cancellations if it's below zero. Exactly 0 is fine
+    there: it points to nobody, and it's always 0 where a visit simply means a kept appointment.
+    """
+    kept = t["scheduled"] - t["no_shows"]
+    walk_ins = abs(t["visits"] - kept)
+    return small(t["no_shows"], t["scheduled"], kept, abs(kept - t["new_patients"])) or 0 < walk_ins < SMALL
 
 
 def ratio(top, bottom, what):
@@ -39,21 +50,19 @@ def no_show_rate(t):
     return f"{rate}%  ({t['no_shows']:,} of {t['scheduled']:,})"
 
 
-# title, definitions it depends on, fields it uses, how to print it, counts that could give a person away
-# (kept appointments and returning visits are included: simple subtraction would reveal them)
+# title, definitions it depends on, fields it uses, how to print it, would it give away a small count
 METRICS = [
     ("Visits", ("visits",), ("visits",), lambda t: f"{t['visits']:,}", lambda t: small(t["visits"])),
-    ("New patients", ("new_patients",), ("new_patients",), lambda t: f"{t['new_patients']:,}",
-     lambda t: small(t["new_patients"], t["visits"] - t["new_patients"])),
-    ("No-show rate", ("no_shows",), ("no_shows", "scheduled"), no_show_rate,
-     lambda t: small(t["no_shows"], t["scheduled"], t["scheduled"] - t["no_shows"])),
+    ("New patients", ("new_patients",), ("new_patients",), lambda t: f"{t['new_patients']:,}", risky_new),
+    ("No-show rate", ("no_shows", "scheduled"), ("no_shows", "scheduled"), no_show_rate, risky_rate),
     ("Collections", ("collections",), ("collections",), lambda t: money(t["collections"]), lambda t: False),
     ("Collections per visit", ("collections", "visits"), ("collections", "visits"),
      lambda t: ratio(t["collections"], t["visits"], "visits"), lambda t: small(t["visits"])),
     ("Collections per provider day", ("collections", "provider_days"), ("collections", "provider_days"),
      lambda t: ratio(t["collections"], t["provider_days"], "provider days"), lambda t: False),
     ("Days to collect", ("ending_ar", "charges"), ("ending_ar", "charges"),
-     lambda t: f"{(t['ending_ar'] / t['daily_charges']).quantize(Decimal('0.1'), ROUND_HALF_UP)} days", lambda t: False),
+     lambda t: f"{(t['ending_ar'] / t['daily_charges']).quantize(Decimal('0.1'), ROUND_HALF_UP)} days",
+     lambda t: False),
 ]
 
 
@@ -88,7 +97,9 @@ def notes(practice, fields):
     found = defaultdict(list)
     if missing(practice):
         found["INCOMPLETE, missing"] = missing(practice)
-    if practice.expected and practice.expected[0] == practice.owned_from:
+    if practice.rising:
+        found["may be year-to-date totals"] = practice.rising
+    if practice.owned_from and practice.expected:
         found["counted only from"] = [practice.owned_from]
     for month, m in sorted(practice.months.items()):
         if m.untied & set(fields):
@@ -101,6 +112,11 @@ def notes(practice, fields):
             found["repeated numbers"].append(month)
         if practice.service_lines.keys() - m.lines.keys():
             found["a service line has no row"].append(month)
+        # A month without a visit count probably lacks new patients too.
+        for f in sorted(m.too_few & (set(fields) | ({"visits"} if "new_patients" in fields else set()))):
+            found[f"fewer than 11 {LABEL[f]} but money sent"].append(month)
+        if "new_patients" in fields and m.sums["new_patients"] > m.sums["visits"]:
+            found["more new patients than visits"].append(month)
         for f in ("provider_days", "charges", "collections"):
             if f in fields and m.sums[f] == 0:
                 found[f"0 {LABEL[f]}"].append(month)
@@ -126,7 +142,8 @@ def metric(data, title, keys, fields, value, risky, show_small):
         else:
             groups[tuple(p.definitions[k]["name"] for k in keys)].append(p)
     for names, members in sorted(groups.items()):
-        out += [f"  {LABEL[k][0].upper()}{LABEL[k][1:]} = {members[0].definitions[k]['meaning']} ({n})" for k, n in zip(keys, names)]
+        out += [f"  {LABEL[k][0].upper()}{LABEL[k][1:]} = {members[0].definitions[k]['meaning']} ({n})"
+                for k, n in zip(keys, names)]
         sums, hidden, no_days = [], False, False
         for p in members:
             reason = why_no_days(p) if title == "Days to collect" and p.months else None
@@ -143,7 +160,7 @@ def metric(data, title, keys, fields, value, risky, show_small):
             out.append(f"    {p.name + ' ':<26}{text}{tag(notes(p, fields))}")
         if len(members) > 1:
             if hidden:
-                text = "not shown (it would reveal a count under 11)"
+                text = HIDDEN
             elif no_days or not sums:
                 text = "not calculated"
             else:
@@ -151,56 +168,65 @@ def metric(data, title, keys, fields, value, risky, show_small):
             together = defaultdict(list)
             for p in members:
                 for note in notes(p, fields):
-                    together[note.replace(", missing", "").replace("counted only from", "part of the period only")].append(p.name)
+                    note = note.replace(", missing", "").replace("counted only from", "part of the period only")
+                    together[note].append(p.name)
             out.append(f"    {f'These {len(members)} together':<26}{text}{tag(together)}")
     return out + left_out
 
 
+def line_sums(practice, keys):
+    return {f: sum(m.lines[k][f] for m in practice.months.values() for k in keys if k in m.lines)
+            for f in COUNTS + ("collections",)}
+
+
 def bundles(practice, show_small):
-    """Join service lines, in the order of the mapping, until no count in a row is under 11.
+    """Join service lines, in the order of the mapping, until no row gives away a count under 11.
 
     The order never depends on the numbers, so which lines were joined says little about their size.
-    Every row still adds up to the practice total: there is nothing hidden to subtract.
+    The rows add up to the practice total.
     """
     def risky(keys):
-        t = {f: sum(m.lines[k][f] for m in practice.months.values() for k in keys if k in m.lines) for f in COUNTS}
-        return any(check(t) for *_, check in METRICS)
-    done, open_ = [], []
-    if not show_small and risky(practice.service_lines):
+        return any(check(line_sums(practice, keys)) for *_, check in METRICS)
+    if show_small:
+        return [[line] for line in practice.service_lines]
+    if risky(practice.service_lines):
         return []
+    done, open_ = [], []
     for line in practice.service_lines:
         open_.append(line)
-        if show_small or not risky(open_):
+        if not risky(open_):
             done.append(open_)
             open_ = []
     if open_:
         done.append(open_)
-    while len(done) > 1 and not show_small and risky(done[-1]):
+    while len(done) > 1 and risky(done[-1]):
         done[-2:] = [done[-2] + done[-1]]
     return done
 
 
 def service_lines(data, show_small):
-    out, joined = ["", "Service lines", "  Each practice uses its own definitions. Don't compare rows between practices."], []
+    out = ["", "Service lines", "  Each practice uses its own definitions. Don't compare rows between practices."]
+    joined = []
     for p in sorted(data.practices, key=lambda p: p.name):
         if not p.months:
             continue
         out.append(f"  {p.name}{tag(notes(p, COUNTS + ('collections',)))}")
         rows = bundles(p, show_small)
         if not rows:
-            out.append("    Not shown: a count for the whole practice is under 11")
+            out.append("    Not shown: it would reveal a count under 11 for the whole practice")
             continue
         out.append(f"    {'':<32}{'Visits':>8}{'New':>7}{'No-shows':>10}{'Scheduled':>11}{'Collections':>15}")
         for keys in rows:
-            t = {f: sum(m.lines[k][f] for m in p.months.values() for k in keys if k in m.lines) for f in COUNTS + ("collections",)}
+            t = line_sums(p, keys)
             name = " + ".join(p.service_lines[k] for k in keys)
-            out.append(f"    {name + ' ':<32}{t['visits']:>8,}{t['new_patients']:>7,}{t['no_shows']:>10,}{t['scheduled']:>11,}{money(t['collections']):>15}")
+            out.append(f"    {name + ' ':<32}{t['visits']:>8,}{t['new_patients']:>7,}{t['no_shows']:>10,}"
+                       f"{t['scheduled']:>11,}{money(t['collections']):>15}")
             if len(keys) > 1:
                 joined.append(f"{p.name}: {name}")
     if show_small:
         out.append("  Small counts are NOT hidden, because --show-small-counts was used.")
     elif joined:
-        out.append("  Shown as one row because a count was under 11 (our cautious default, not a legal rule):")
+        out.append("  Shown as one row, or a count under 11 could be seen (our cautious default, not a legal rule):")
         out += [f"    {x}" for x in joined]
     return out
 
@@ -208,12 +234,14 @@ def service_lines(data, show_small):
 def build(data, show_small=False):
     used = sum(len(p.months) for p in data.practices)
     out = ["DEMO DATA: made-up practices, written to contain problems. Not a benchmark."] if data.demo else []
-    out += [f"Practice report, {data.window[0]} to {data.window[-1]}", f"Files in exports/: {data.files}. Used: {used}. Not used: {data.files - used}."]
+    out += [f"Practice report, {data.window[0]} to {data.window[-1]}",
+            f"Files in exports/: {data.files}. Used: {used}. Not used: {data.files - used}."]
     gaps = []
     for p in sorted(data.practices, key=lambda p: p.name):
         if missing(p):
             gaps.append(f"{p.name}: {', '.join(missing(p))}" + ("" if p.months else " (no files used at all)"))
-    for title, items in (("Missing months", gaps), ("Files not used", data.unused), ("Check these", data.checks), ("Couldn't check", data.unchecked)):
+    for title, items in (("Missing months", gaps), ("Files not used", data.unused),
+                         ("Check these", data.checks), ("Couldn't check", data.unchecked)):
         if items:
             out += ["", title] + [f"  - {x}" for x in items]
     if not used:
