@@ -18,7 +18,7 @@ We're making one monthly report for all our practices. You don't need to change 
 - **When:** after the month is over, and by the 10th of the next month.
 - **Rows:** one per service line, plus a `TOTAL` row from your own system. Please don't calculate the TOTAL yourself. It's how we check that nothing is missing.
 - **This month only.** Not year to date.
-- **Zero is a number, blank is not.** If nothing happened, write 0. If you don't know, tell me.
+- **Zero is a number, blank is not.** If nothing happened, write 0, not a dash. If you don't know, tell me.
 
 **Columns,** with your own names for them:
 

@@ -2,7 +2,7 @@
 
 # Multi-location practice reporting: one report when every practice counts differently
 
-**Write down what each practice means by each number, add up only the practices that mean the same thing, and show the rest apart. Then mark every gap right next to the number it affects.** Nobody has to change software first. Most practices will need a few minutes to prepare the first file.
+**Write down what each practice means by each number, add up only the practices that mean the same thing, and show the rest apart. Then mark every gap right next to the number it affects.** Nobody has to change software first. Most practices will need to prepare a file for this.
 
 This repo has a small program, demo files from four made-up practices, and three templates. It's for group owners, operators and investors, and for the people who build their reports.
 
@@ -250,6 +250,7 @@ No. Dates, addresses and record numbers can identify someone too. To count as de
 - **Whether a wrong mapping is wrong.** Swap two columns, or call gross charges net, and it may not notice.
 - **Year-to-date files or amounts in thousands** if the pattern isn't obvious. One or two year-to-date months get no warning. Neither does a wrong `date_format` if the date still makes sense.
 - **Patient data in a place that looks normal.** A record number of five digits or fewer in a visits cell looks like a count, and a longer one in a money or provider days cell gets through too. The contents of ignored columns aren't checked. Column names are checked against a word list, which won't know every abbreviation. An unknown name stops the run anyway.
+- **Zeros that mean "we don't track this".** A month with normal visits and 0 no-shows or 0 new patients isn't marked, because it can be true. If it isn't, the total or rate is too low.
 - **People counted twice.** A patient who is new at two of your practices counts as two new patients in the total.
 - **A practice you forgot to list.** Without a file or a mapping, nothing points to it.
 
