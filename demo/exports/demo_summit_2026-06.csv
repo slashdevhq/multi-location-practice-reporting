@@ -1,0 +1,4 @@
+site,ym,exported_on,division,visit_count,new_patient_3yr,no_show_cnt,sched_cnt,gross_chg,net_collections,prov_days,ar_end
+Demo Summit Partners,2026-06,2026-07-05,Outpatient,315,42,19,350,63000.00,50400.00,21.0,78000.00
+Demo Summit Partners,2026-06,2026-07-05,Specialty,180,30,13,200,63000.00,50400.00,15.0,67000.00
+Demo Summit Partners,2026-06,2026-07-05,TOTAL,495,72,32,550,126000.00,100800.00,36.0,145000.00

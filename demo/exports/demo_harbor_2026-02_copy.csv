@@ -1,0 +1,4 @@
+Clinic_ID,Month_YM,Run_Date,Dept,InPerson_Visits,NP_Count,NoShow_LateCancel,Booked_Slots,Billed_Charges,Cash_Collected,MD_Days
+Demo Harbor Medical,2026-02,2026-03-07,Internal Medicine,230,25,24,285,"$52,000.00","$40,500.00",17.0
+Demo Harbor Medical,2026-02,2026-03-07,Cardiology,115,20,16,145,"$46,000.00","$34,500.00",11.0
+Demo Harbor Medical,2026-02,2026-03-07,TOTAL,345,45,40,430,"$98,000.00","$75,000.00",28.0

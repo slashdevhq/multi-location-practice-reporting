@@ -1,0 +1,31 @@
+{
+  "practice_id": "demo_family",
+  "practice_name": "Demo Family Clinic",
+  "aliases": [],
+  "currency": "USD",
+  "service_lines": ["Primary Care", "Urgent Care"],
+  "columns": {
+    "practice": "Practice Name",
+    "month": "Report Month",
+    "export_date": "Export Date",
+    "service_line": "Service Line",
+    "visits": "Completed Encounters",
+    "new_patients": "New Patients",
+    "no_shows": "No Shows",
+    "scheduled": "Scheduled Appts",
+    "charges": "Gross Charges",
+    "collections": "Net Collections",
+    "provider_days": "Provider Days",
+    "ending_ar": "Ending AR"
+  },
+  "ignored_columns": {},
+  "definitions": {
+    "visits": {"name": "completed_all", "meaning": "completed visits, in person and by video"},
+    "new_patients": {"name": "first_ever", "meaning": "people never seen at this practice before"},
+    "no_shows": {"name": "missed_only", "meaning": "missed without notice, out of all scheduled"},
+    "charges": {"name": "gross_charges", "meaning": "full billed charges before adjustments", "basis": "gross"},
+    "collections": {"name": "net_by_deposit", "meaning": "payments minus refunds, by deposit date"},
+    "provider_days": {"name": "clinician_days", "meaning": "days worked by doctors, NPs and PAs"},
+    "ending_ar": {"name": "gross_ar", "meaning": "everything owed by patients and insurers, before discounts", "basis": "gross"}
+  }
+}

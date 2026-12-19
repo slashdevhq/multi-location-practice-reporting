@@ -1,0 +1,4 @@
+Practice Name,Report Month,Export Date,Service Line,Completed Encounters,New Patients,No Shows,Scheduled Appts,Gross Charges,Net Collections,Provider Days,Ending AR
+Demo Family Clinic,2026-04,2026-05-04,Primary Care,350,44,21,390,70000.00,55000.00,22.0,86000.00
+Demo Family Clinic,2026-04,2026-05-04,Urgent Care,215,36,14,245,43000.00,34000.00,18.0,47000.00
+Demo Family Clinic,2026-04,2026-05-04,TOTAL,565,80,35,635,113000.00,89000.00,40.0,133000.00

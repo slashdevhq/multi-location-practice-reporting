@@ -1,0 +1,4 @@
+site,ym,exported_on,division,visit_count,new_patient_3yr,no_show_cnt,sched_cnt,gross_chg,net_collections,prov_days,ar_end
+Demo Family Clinic,2026-03,2026-04-06,Outpatient,305,39,17,335,61000.00,48800.00,20.0,76000.00
+Demo Family Clinic,2026-03,2026-04-06,Specialty,165,25,11,185,57750.00,46200.00,14.0,63000.00
+Demo Family Clinic,2026-03,2026-04-06,TOTAL,470,64,28,520,118750.00,95000.00,34.0,139000.00

@@ -1,0 +1,31 @@
+{
+  "practice_id": "demo_harbor",
+  "practice_name": "Demo Harbor Medical",
+  "aliases": ["DHM"],
+  "currency": "USD",
+  "service_lines": ["Internal Medicine", "Cardiology"],
+  "columns": {
+    "practice": "Clinic_ID",
+    "month": "Month_YM",
+    "export_date": "Run_Date",
+    "service_line": "Dept",
+    "visits": "InPerson_Visits",
+    "new_patients": "NP_Count",
+    "no_shows": "NoShow_LateCancel",
+    "scheduled": "Booked_Slots",
+    "charges": "Billed_Charges",
+    "collections": "Cash_Collected",
+    "provider_days": "MD_Days",
+    "ending_ar": null
+  },
+  "ignored_columns": {},
+  "definitions": {
+    "visits": {"name": "completed_in_person", "meaning": "completed visits, in person only"},
+    "new_patients": {"name": "first_ever", "meaning": "people never seen at this practice before"},
+    "no_shows": {"name": "missed_or_late_cancel", "meaning": "missed or cancelled within 24 hours, out of all scheduled"},
+    "charges": {"name": "gross_charges", "meaning": "full billed charges before adjustments", "basis": "gross"},
+    "collections": {"name": "net_by_deposit", "meaning": "payments minus refunds, by deposit date"},
+    "provider_days": {"name": "doctor_days", "meaning": "days worked by doctors only"},
+    "ending_ar": null
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "demo": true,
+  "report_start": "2026-01",
+  "report_end": "2026-06",
+  "due_day": 10,
+  "practices": [
+    {"practice_id": "demo_family", "first_month_owned": null},
+    {"practice_id": "demo_harbor", "first_month_owned": null},
+    {"practice_id": "demo_creek", "first_month_owned": "2026-04"},
+    {"practice_id": "demo_summit", "first_month_owned": null}
+  ],
+  "closed_months": {
+    "2026-01": {
+      "demo_family": {"visits": 530, "new_patients": 80, "no_shows": 30, "scheduled": 600, "charges": "106000.00", "collections": "84800.00", "provider_days": "40.0", "ending_ar": "128000.00"},
+      "demo_harbor": {"visits": 360, "new_patients": 50, "no_shows": 40, "scheduled": 450, "charges": "102000.00", "collections": "78000.00", "provider_days": "30.0"},
+      "demo_summit": {"visits": 450, "new_patients": 60, "no_shows": 27, "scheduled": 500, "charges": "114000.00", "collections": "91200.00", "provider_days": "34.0", "ending_ar": "136000.00"}
+    },
+    "2026-02": {
+      "demo_family": {"visits": 560, "new_patients": 80, "no_shows": 35, "scheduled": 630, "charges": "112000.00", "collections": "94200.00", "provider_days": "36.0", "ending_ar": "133000.00"},
+      "demo_harbor": {"visits": 345, "new_patients": 45, "no_shows": 40, "scheduled": 430, "charges": "98000.00", "collections": "75000.00", "provider_days": "28.0"},
+      "demo_summit": {"visits": 430, "new_patients": 56, "no_shows": 25, "scheduled": 480, "charges": "108500.00", "collections": "86800.00", "provider_days": "32.0", "ending_ar": "132000.00"}
+    }
+  }
+}

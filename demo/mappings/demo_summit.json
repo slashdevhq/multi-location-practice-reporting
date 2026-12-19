@@ -1,0 +1,31 @@
+{
+  "practice_id": "demo_summit",
+  "practice_name": "Demo Summit Partners",
+  "aliases": [],
+  "currency": "USD",
+  "service_lines": ["Outpatient", "Specialty"],
+  "columns": {
+    "practice": "site",
+    "month": "ym",
+    "export_date": "exported_on",
+    "service_line": "division",
+    "visits": "visit_count",
+    "new_patients": "new_patient_3yr",
+    "no_shows": "no_show_cnt",
+    "scheduled": "sched_cnt",
+    "charges": "gross_chg",
+    "collections": "net_collections",
+    "provider_days": "prov_days",
+    "ending_ar": "ar_end"
+  },
+  "ignored_columns": {},
+  "definitions": {
+    "visits": {"name": "completed_all", "meaning": "completed visits, in person and by video"},
+    "new_patients": {"name": "none_in_36_months", "meaning": "people with no visit here in the last 36 months"},
+    "no_shows": {"name": "missed_only", "meaning": "missed without notice, out of all scheduled"},
+    "charges": {"name": "gross_charges", "meaning": "full billed charges before adjustments", "basis": "gross"},
+    "collections": {"name": "net_by_deposit", "meaning": "payments minus refunds, by deposit date"},
+    "provider_days": {"name": "clinician_days", "meaning": "days worked by doctors, NPs and PAs"},
+    "ending_ar": {"name": "gross_ar", "meaning": "everything owed by patients and insurers, before discounts", "basis": "gross"}
+  }
+}

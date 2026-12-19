@@ -1,0 +1,31 @@
+{
+  "practice_id": "demo_creek",
+  "practice_name": "Demo Creek Clinic",
+  "aliases": [],
+  "currency": "USD",
+  "service_lines": ["Family Medicine", "Walk-In", "Minor Procedures"],
+  "columns": {
+    "practice": "Location",
+    "month": "Period",
+    "export_date": "Report_Date",
+    "service_line": "Line_of_Service",
+    "visits": "Total_Patient_Encounters",
+    "new_patients": "New_Pt_36m",
+    "no_shows": "Missed_Appts",
+    "scheduled": "Kept_Plus_Missed",
+    "charges": "Net_Charges",
+    "collections": "Posted_Payments",
+    "provider_days": "Template_Days",
+    "ending_ar": "Net_AR"
+  },
+  "ignored_columns": {},
+  "definitions": {
+    "visits": {"name": "kept_plus_walk_in", "meaning": "kept appointments plus walk-ins"},
+    "new_patients": {"name": "none_in_36_months", "meaning": "people with no visit here in the last 36 months"},
+    "no_shows": {"name": "missed_of_kept_plus_missed", "meaning": "missed without notice, out of kept plus missed"},
+    "charges": {"name": "net_charges", "meaning": "charges after agreed insurer discounts", "basis": "net"},
+    "collections": {"name": "gross_by_visit", "meaning": "payments before refunds, by visit date"},
+    "provider_days": {"name": "planned_days", "meaning": "days planned in the schedule"},
+    "ending_ar": {"name": "net_ar", "meaning": "what is owed after agreed insurer discounts", "basis": "net"}
+  }
+}

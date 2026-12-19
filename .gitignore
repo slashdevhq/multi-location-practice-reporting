@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.DS_Store
+.env*
+
+# Real practice files stay out of git. Only the made-up demo files are tracked.
+*.csv
+*.xls
+*.xlsx
+*.txt
+*.pdf
+!demo/exports/demo_*.csv
